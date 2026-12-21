@@ -46,6 +46,127 @@ public:
         setColour (juce::AlertWindow::outlineColourId, Theme::line);
     }
 
+    juce::Typeface::Ptr getTypefaceForFont (const juce::Font& f) override
+    {
+        if (f.getTypefaceName() == juce::Font::getDefaultMonospacedFontName())
+            return Theme::monoTypeface();
+
+        return Theme::typeface (f.isBold() ? Theme::Weight::semibold : Theme::Weight::regular);
+    }
+
+    juce::Font getAlertWindowTitleFont() override       { return Theme::font (17.0f, Theme::Weight::bold); }
+    juce::Font getAlertWindowMessageFont() override     { return Theme::font (14.0f); }
+    juce::Font getAlertWindowFont() override            { return Theme::font (13.0f); }
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return Theme::font (13.0f); }
+    juce::Font getLabelFont (juce::Label& l) override   { return l.getFont().getTypefacePtr() != nullptr ? l.getFont() : Theme::font (13.0f); }
+
+    void drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& layout) override
+    {
+        auto r = alert.getLocalBounds().toFloat();
+        g.setColour (Theme::panel2);
+        g.fillRoundedRectangle (r, 12.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
+        g.setColour (Theme::text);
+        layout.draw (g, textArea.toFloat().withTrimmedLeft (4.0f));
+    }
+
+    int getAlertWindowButtonHeight() override           { return 32; }
+
+    void drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
+                            bool isHighlighted, bool isTicked, bool hasSubMenu, const juce::String& text,
+                            const juce::String& shortcutKeyText, const juce::Drawable* icon, const juce::Colour* textColour) override
+    {
+        if (isSeparator)
+        {
+            g.setColour (Theme::line);
+            g.fillRect (area.reduced (10, 0).withHeight (1).withY (area.getCentreY()));
+            return;
+        }
+
+        auto r = area.reduced (5, 1);
+
+        if (isHighlighted && isActive)
+        {
+            juce::ColourGradient grad (Theme::accent2, (float) r.getX(), 0, Theme::accent2.darker (0.15f), (float) r.getRight(), 0, false);
+            g.setGradientFill (grad);
+            g.fillRoundedRectangle (r.toFloat(), 6.0f);
+        }
+
+        auto col = textColour != nullptr ? *textColour : Theme::text;
+        if (isHighlighted && isActive) col = juce::Colours::white;
+        if (! isActive) col = Theme::textFaint;
+
+        auto content = r.reduced (10, 0);
+        auto tickArea = content.removeFromLeft (16);
+
+        if (isTicked)
+        {
+            juce::Path p;
+            p.startNewSubPath ((float) tickArea.getX() + 1.0f, (float) tickArea.getCentreY());
+            p.lineTo ((float) tickArea.getX() + 5.0f, (float) tickArea.getCentreY() + 4.0f);
+            p.lineTo ((float) tickArea.getX() + 12.0f, (float) tickArea.getCentreY() - 4.0f);
+            g.setColour (isHighlighted ? juce::Colours::white : Theme::accent);
+            g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        juce::ignoreUnused (icon);
+        g.setColour (col);
+        g.setFont (getPopupMenuFont());
+
+        if (hasSubMenu)
+        {
+            auto arrow = content.removeFromRight (12).toFloat();
+            juce::Path p;
+            p.startNewSubPath (arrow.getX() + 3.0f, arrow.getCentreY() - 4.0f);
+            p.lineTo (arrow.getX() + 7.0f, arrow.getCentreY());
+            p.lineTo (arrow.getX() + 3.0f, arrow.getCentreY() + 4.0f);
+            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        if (shortcutKeyText.isNotEmpty())
+        {
+            g.setColour (col.withAlpha (0.55f));
+            g.drawText (shortcutKeyText, content.removeFromRight (70), juce::Justification::centredRight);
+            g.setColour (col);
+        }
+
+        g.drawFittedText (text, content, juce::Justification::centredLeft, 1);
+    }
+
+    void drawPopupMenuSectionHeader (juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& name) override
+    {
+        Theme::drawCaps (g, name, area.reduced (16, 0).withTrimmedTop (4), juce::Justification::centredLeft, 10.0f, Theme::textDim);
+    }
+
+    void getIdealPopupMenuItemSize (const juce::String& text, bool isSeparator, int standardHeight, int& w, int& h) override
+    {
+        LookAndFeel_V4::getIdealPopupMenuItemSize (text, isSeparator, standardHeight, w, h);
+        if (! isSeparator) h = juce::jmax (h, 26);
+        w += 24;
+    }
+
+    void drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height) override
+    {
+        auto r = juce::Rectangle<float> ((float) width, (float) height);
+        g.setColour (Theme::raised);
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.1f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+        g.setColour (Theme::text);
+        g.setFont (Theme::font (12.5f));
+        g.drawFittedText (text, r.toNearestInt().reduced (8, 4), juce::Justification::centredLeft, 4);
+    }
+
+    juce::Rectangle<int> getTooltipBounds (const juce::String& text, juce::Point<int> pos, juce::Rectangle<int> parent) override
+    {
+        auto w = juce::jmin (320, (int) juce::GlyphArrangement::getStringWidth (Theme::font (12.5f), text) + 20);
+        auto lines = (int) std::ceil (juce::GlyphArrangement::getStringWidth (Theme::font (12.5f), text) / 300.0f);
+        auto h = 10 + 17 * juce::jmax (1, lines);
+        return juce::Rectangle<int> (pos.x > parent.getCentreX() ? pos.x - (w + 12) : pos.x + 12,
+                                     pos.y > parent.getCentreY() ? pos.y - (h + 12) : pos.y + 20, w, h).constrainedWithin (parent);
+    }
+
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override
     {
         return Theme::font (juce::jmin (14.0f, (float) buttonHeight * 0.5f), true);
@@ -160,11 +281,18 @@ public:
     void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
     {
         g.fillAll (Theme::panel2);
-        g.setColour (Theme::line);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
         g.drawRect (0, 0, w, h);
     }
 
-    juce::Font getPopupMenuFont() override               { return Theme::font (14.0f); }
+    juce::Font getPopupMenuFont() override               { return Theme::font (13.5f); }
+
+    void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox&) override
+    {
+        auto r = juce::Rectangle<float> ((float) w, (float) h).reduced (0.5f);
+        Theme::drawPanel (g, r, 7.0f, Theme::panel3);
+        Icons::draw (g, Icons::Type::chevronDown, r.removeFromRight (24.0f).withSizeKeepingCentre (14.0f, 14.0f), Theme::textDim, 1.6f);
+    }
 
     void drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                         int thumbStart, int thumbSize, bool over, bool down) override

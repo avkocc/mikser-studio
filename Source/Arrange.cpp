@@ -95,43 +95,60 @@ void ClipComponent::paint (juce::Graphics& g)
     auto trackCol = clip->getClipTrack() != nullptr ? clip->getClipTrack()->getColour() : Theme::accent;
     const bool selected = arrange.selection.isSelected (clip.get());
     const bool muted = clip->isMuted();
+    const float radius = 6.0f;
 
-    auto body = trackCol.withAlpha (muted ? 0.10f : 0.26f);
-    g.setColour (body);
-    g.fillRoundedRectangle (r, 5.0f);
+    auto col = muted ? Theme::textFaint : trackCol;
 
-    auto header = r.withHeight (16.0f);
-    g.setColour (trackCol.withAlpha (muted ? 0.25f : 0.75f));
-    g.fillRoundedRectangle (header, 5.0f);
-    g.fillRect (header.withTrimmedTop (8.0f));
+    // Körper: Farbverlauf in Spurfarbe
+    {
+        juce::ColourGradient grad (col.withAlpha (muted ? 0.10f : 0.34f).overlaidWith (Theme::panel.withAlpha (0.25f)), 0, r.getY(),
+                                   col.withAlpha (muted ? 0.06f : 0.20f), 0, r.getBottom(), false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (r, radius);
+    }
 
-    g.setColour (muted ? Theme::textDim : juce::Colours::black.withAlpha (0.85f));
-    g.setFont (Theme::font (11.5f, true));
+    // Kopfzeile
+    auto header = r.withHeight (17.0f);
+    {
+        juce::Path p;
+        p.addRoundedRectangle (header.getX(), header.getY(), header.getWidth(), header.getHeight(), radius, radius, true, true, false, false);
+        juce::ColourGradient hg (col.brighter (0.15f).withAlpha (muted ? 0.3f : 0.95f), 0, header.getY(),
+                                 col.withAlpha (muted ? 0.25f : 0.85f), 0, header.getBottom(), false);
+        g.setGradientFill (hg);
+        g.fillPath (p);
+    }
+
+    g.setColour (muted ? Theme::textDim : juce::Colours::black.withAlpha (0.82f));
+    g.setFont (Theme::font (11.5f, Theme::Weight::semibold));
     auto title = clip->getName();
-    if (muted) title << "  (stumm)";
-    g.drawText (title, header.reduced (6.0f, 0).toNearestInt(), juce::Justification::centredLeft, true);
+    if (muted) title << juce::String::fromUTF8 ("  · stumm");
+
+    auto titleArea = header.reduced (7.0f, 0);
 
     // Takes-Hinweis
-    if (auto n = countOverlappingTakes(); n > 0)
+    if (auto n = countOverlappingTakes(); n > 0 && getWidth() > 90)
     {
-        auto badge = header.removeFromRight (56.0f).reduced (3.0f, 2.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (badge, 4.0f);
+        auto badge = titleArea.removeFromRight (58.0f).reduced (0, 2.5f);
+        g.setColour (juce::Colours::black.withAlpha (0.38f));
+        g.fillRoundedRectangle (badge, 5.0f);
         g.setColour (juce::Colours::white);
-        g.setFont (Theme::font (10.0f, true));
+        g.setFont (Theme::font (10.0f, Theme::Weight::semibold));
         g.drawText (juce::String (n + 1) + " Takes", badge, juce::Justification::centred);
+        g.setFont (Theme::font (11.5f, Theme::Weight::semibold));
+        g.setColour (muted ? Theme::textDim : juce::Colours::black.withAlpha (0.82f));
     }
+
+    g.drawText (title, titleArea.toNearestInt(), juce::Justification::centredLeft, true);
 
     // Wellenform
     if (thumbnail != nullptr)
     {
         if (auto acb = dynamic_cast<te::AudioClipBase*> (clip.get()))
         {
-            auto area = getLocalBounds().withTrimmedTop (17).reduced (0, 3);
+            auto area = getLocalBounds().withTrimmedTop (19).reduced (0, 3);
             auto pos = clip->getPosition();
             auto speed = acb->getSpeedRatio();
 
-            // sichtbarer Ausschnitt in Quell-Zeit umrechnen
             auto visLeft = juce::jmax (0, -getX());
             auto visRight = juce::jmin (getWidth(), (getParentWidth() > 0 ? getParentWidth() : getWidth()) - getX());
 
@@ -142,17 +159,22 @@ void ClipComponent::paint (juce::Graphics& g)
                 auto srcStart = ((tStart - pos.getStart()) + pos.getOffset()) * speed;
                 auto srcEnd = ((tEnd - pos.getStart()) + pos.getOffset()) * speed;
 
-                g.setColour ((muted ? Theme::textDim : trackCol.brighter (0.5f)).withAlpha (muted ? 0.35f : 0.9f));
-                auto gain = juce::Decibels::decibelsToGain (acb->getGainDB());
                 auto drawArea = area.withX (visLeft).withWidth (visRight - visLeft);
+
+                // Mittellinie
+                g.setColour (col.withAlpha (0.25f));
+                g.drawHorizontalLine (drawArea.getCentreY(), (float) drawArea.getX(), (float) drawArea.getRight());
 
                 if (thumbnail->isGeneratingProxy())
                 {
+                    g.setColour (Theme::textDim);
                     g.setFont (Theme::font (11.0f));
                     g.drawText (juce::String::fromUTF8 ("Wellenform wird berechnet…"), drawArea, juce::Justification::centred);
                 }
                 else
                 {
+                    auto gain = juce::Decibels::decibelsToGain (acb->getGainDB());
+                    g.setColour ((muted ? Theme::textDim : col.brighter (0.55f)).withAlpha (muted ? 0.35f : 0.95f));
                     thumbnail->drawChannels (g, drawArea,
                                              te::TimeRange (te::TimePosition::fromSeconds (srcStart.inSeconds()),
                                                             te::TimePosition::fromSeconds (srcEnd.inSeconds())),
@@ -160,12 +182,12 @@ void ClipComponent::paint (juce::Graphics& g)
                 }
             }
 
-            // Fades zeichnen
+            // Fades
             auto fadeIn = acb->getFadeIn().inSeconds() * arrange.view.pixelsPerSecond;
             auto fadeOut = acb->getFadeOut().inSeconds() * arrange.view.pixelsPerSecond;
-            auto fr = r.withTrimmedTop (16.0f);
+            auto fr = r.withTrimmedTop (17.0f);
 
-            g.setColour (juce::Colours::black.withAlpha (0.35f));
+            g.setColour (juce::Colours::black.withAlpha (0.38f));
 
             if (fadeIn > 1.0)
             {
@@ -187,22 +209,25 @@ void ClipComponent::paint (juce::Graphics& g)
                 g.fillPath (p);
             }
 
-            // Fade-Griffe
-            g.setColour (juce::Colours::white.withAlpha (0.7f));
-            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ fr.getX() + (float) fadeIn + 4.0f, fr.getY() + 4.0f }));
-            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ fr.getRight() - (float) fadeOut - 4.0f, fr.getY() + 4.0f }));
+            // Fade-Griffe (nur bei Maus oder Auswahl)
+            if (isMouseOver() || selected)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.85f));
+                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ fr.getX() + (float) fadeIn + 4.0f, fr.getY() + 4.0f }));
+                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ fr.getRight() - (float) fadeOut - 4.0f, fr.getY() + 4.0f }));
+            }
         }
     }
 
-    g.setColour (selected ? juce::Colours::white : trackCol.withAlpha (0.8f));
-    g.drawRoundedRectangle (r, 5.0f, selected ? 2.0f : 1.0f);
+    g.setColour (selected ? juce::Colours::white.withAlpha (0.95f) : col.withAlpha (0.65f));
+    g.drawRoundedRectangle (r, radius, selected ? 1.6f : 1.0f);
 }
 
 ClipComponent::DragMode ClipComponent::getModeFor (juce::Point<int> p) const
 {
     const int edge = juce::jmin (8, getWidth() / 4);
 
-    if (p.y >= 16 && p.y < 30)
+    if (p.y >= 17 && p.y < 31)
     {
         if (auto acb = dynamic_cast<te::AudioClipBase*> (clip.get()))
         {
@@ -221,6 +246,7 @@ ClipComponent::DragMode ClipComponent::getModeFor (juce::Point<int> p) const
 
 void ClipComponent::mouseMove (const juce::MouseEvent& e)
 {
+    repaint();
     switch (getModeFor (e.getPosition()))
     {
         case DragMode::trimStart:
@@ -509,21 +535,28 @@ void RecordingClipComponent::timerCallback()
 void RecordingClipComponent::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f, 1.0f);
-    g.setColour (Theme::rec.withAlpha (0.28f));
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (Theme::rec.withAlpha (0.85f));
-    g.fillRoundedRectangle (r.withHeight (16.0f), 5.0f);
+    juce::ColourGradient grad (Theme::rec.withAlpha (0.32f), 0, r.getY(), Theme::rec.withAlpha (0.16f), 0, r.getBottom(), false);
+    g.setGradientFill (grad);
+    g.fillRoundedRectangle (r, 6.0f);
+
+    juce::Path p;
+    auto header = r.withHeight (17.0f);
+    p.addRoundedRectangle (header.getX(), header.getY(), header.getWidth(), header.getHeight(), 6.0f, 6.0f, true, true, false, false);
+    g.setColour (Theme::rec);
+    g.fillPath (p);
+
     g.setColour (juce::Colours::white);
-    g.setFont (Theme::font (11.5f, true));
-    g.drawText (juce::String::fromUTF8 ("●  Aufnahme"), r.withHeight (16.0f).reduced (6.0f, 0).toNearestInt(), juce::Justification::centredLeft, true);
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.setFont (Theme::font (11.5f, Theme::Weight::semibold));
+    g.drawText (juce::String::fromUTF8 ("●  Aufnahme"), header.reduced (7.0f, 0).toNearestInt(), juce::Justification::centredLeft, true);
+    g.setColour (Theme::rec.brighter (0.3f));
+    g.drawRoundedRectangle (r, 6.0f, 1.2f);
 
     if (thumbnail != nullptr && thumbnail->thumb != nullptr)
     {
         auto len = thumbnail->thumb->getTotalLength();
         auto shown = getWidth() / arrange.view.pixelsPerSecond;
-        g.setColour (juce::Colours::white.withAlpha (0.8f));
-        thumbnail->thumb->drawChannels (g, getLocalBounds().withTrimmedTop (17).reduced (0, 3),
+        g.setColour (juce::Colours::white.withAlpha (0.85f));
+        thumbnail->thumb->drawChannels (g, getLocalBounds().withTrimmedTop (19).reduced (0, 3),
                                         juce::jmax (0.0, len - shown), len, 1.0f);
     }
 }
@@ -533,7 +566,8 @@ TrackHeader::TrackHeader (ArrangeView& a, te::AudioTrack& t, int i)
     : track (t), arrange (a), index (i)
 {
     name.setText (track.getName(), juce::dontSendNotification);
-    name.setFont (Theme::font (14.0f, true));
+    name.setFont (Theme::font (14.0f, Theme::Weight::semibold));
+    name.setMinimumHorizontalScale (0.8f);
     name.setEditable (false, true, false);
     name.setColour (juce::Label::textColourId, Theme::text);
     name.onTextChange = [this] { track.setName (name.getText()); };
@@ -548,11 +582,7 @@ TrackHeader::TrackHeader (ArrangeView& a, te::AudioTrack& t, int i)
         b->setMouseClickGrabsKeyboardFocus (false);
     }
 
-    armButton.setColour (juce::TextButton::buttonOnColourId, Theme::rec);
-    monButton.setColour (juce::TextButton::buttonOnColourId, Theme::monitor);
-    muteButton.setColour (juce::TextButton::buttonOnColourId, Theme::mute);
-    soloButton.setColour (juce::TextButton::buttonOnColourId, Theme::solo);
-    soloButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    armButton.setGlowWhenOn (true);
 
     armButton.setTooltip ("Aufnahmebereit (R)");
     monButton.setTooltip (juce::String::fromUTF8 ("Eingang immer abhören – sonst nur, wenn aufnahmebereit"));
@@ -610,7 +640,7 @@ void TrackHeader::refresh()
     monButton.setEnabled (in != nullptr);
     muteButton.setToggleState (track.isMuted (false), juce::dontSendNotification);
     soloButton.setToggleState (track.isSolo (false), juce::dontSendNotification);
-    inputButton.setButtonText (in != nullptr ? in->getInputDevice().getAliasOrName() : juce::String ("Kein Eingang"));
+    inputButton.setLabel (in != nullptr ? in->getInputDevice().getAliasOrName() : juce::String ("Kein Eingang"));
 
     if (name.getText() != track.getName() && ! name.isBeingEdited())
         name.setText (track.getName(), juce::dontSendNotification);
@@ -638,53 +668,67 @@ void TrackHeader::timerCallback()
     }
 
     inputLevel = target > inputLevel ? target : inputLevel * 0.85f;
-    repaint (0, getHeight() - 5, getWidth(), 5);
+    repaint (getWidth() - 14, 0, 8, getHeight());
 }
 
 void TrackHeader::paint (juce::Graphics& g)
 {
     const bool selected = arrange.getSelectedTrack() == &track;
-    auto r = getLocalBounds();
+    auto r = getLocalBounds().toFloat();
 
-    g.setColour (selected ? Theme::panel3 : Theme::panel2);
+    g.setColour (selected ? Theme::panel3.withAlpha (0.9f) : Theme::panel2);
     g.fillRect (r);
-    g.setColour (Theme::line);
+
+    if (selected)
+    {
+        juce::ColourGradient grad (track.getColour().withAlpha (0.16f), 0, 0, track.getColour().withAlpha (0.0f), r.getWidth() * 0.7f, 0, false);
+        g.setGradientFill (grad);
+        g.fillRect (r);
+    }
+
+    g.setColour (juce::Colours::black.withAlpha (0.5f));
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+    g.setColour (juce::Colours::white.withAlpha (0.03f));
+    g.drawHorizontalLine (0, 0.0f, (float) getWidth());
+    g.setColour (Theme::line);
     g.drawVerticalLine (getWidth() - 1, 0.0f, (float) getHeight());
 
+    // Farbstreifen
     g.setColour (track.getColour());
-    g.fillRect (r.removeFromLeft (5).reduced (0, 1));
+    g.fillRoundedRectangle (juce::Rectangle<float> (5.0f, 8.0f, 4.0f, r.getHeight() - 16.0f), 2.0f);
 
-    g.setColour (Theme::textDim);
-    g.setFont (Theme::font (11.0f));
-    g.drawText (juce::String (index + 1), juce::Rectangle<int> (8, 8, 18, 18), juce::Justification::centred);
+    // Nummer
+    g.setColour (Theme::textFaint);
+    g.setFont (Theme::mono (11.0f));
+    g.drawText (juce::String (index + 1).paddedLeft ('0', 2), juce::Rectangle<int> (16, 9, 20, 22), juce::Justification::centredLeft);
 
-    // Pegel-Leiste
-    auto meter = juce::Rectangle<float> (10.0f, (float) getHeight() - 6.0f, (float) (getWidth() - 20), 3.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.fillRoundedRectangle (meter, 1.5f);
-    g.setColour (inputLevel > 0.95f ? Theme::rec : Theme::play.withAlpha (0.85f));
-    g.fillRoundedRectangle (meter.withWidth (meter.getWidth() * inputLevel), 1.5f);
+    // vertikale Pegelanzeige rechts
+    auto meter = juce::Rectangle<float> (r.getRight() - 12.0f, 10.0f, 4.0f, r.getHeight() - 20.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillRoundedRectangle (meter, 2.0f);
+    auto lvl = meter.withTop (meter.getBottom() - meter.getHeight() * inputLevel);
+    juce::ColourGradient mg (Theme::rec, 0, meter.getY(), Theme::play, 0, meter.getBottom(), false);
+    mg.addColour (0.3, Theme::cycle);
+    g.setGradientFill (mg);
+    g.fillRoundedRectangle (lvl, 2.0f);
 }
 
 void TrackHeader::resized()
 {
-    auto r = getLocalBounds().reduced (8, 6).withTrimmedLeft (22).withTrimmedBottom (6);
-    auto top = r.removeFromTop (24);
-    name.setBounds (top);
+    auto r = getLocalBounds().reduced (0, 8).withTrimmedLeft (40).withTrimmedRight (22);
+    name.setBounds (r.removeFromTop (22).translated (-4, 0));
 
-    r.removeFromTop (6);
+    r.removeFromTop (5);
     auto row = r.removeFromTop (24);
-    const int bw = 30;
 
     for (auto* b : { &armButton, &monButton, &muteButton, &soloButton })
     {
-        b->setBounds (row.removeFromLeft (bw));
-        row.removeFromLeft (4);
+        b->setBounds (row.removeFromLeft (24));
+        row.removeFromLeft (5);
     }
 
-    r.removeFromTop (6);
-    inputButton.setBounds (r.removeFromTop (22).withWidth (juce::jmin (r.getWidth(), 170)));
+    r.removeFromTop (5);
+    inputButton.setBounds (r.removeFromTop (22).withWidth (juce::jmin (r.getWidth() + 6, 168)).translated (-8, 0));
 }
 
 void TrackHeader::mouseDown (const juce::MouseEvent& e)
@@ -838,9 +882,9 @@ void TrackLane::resized()
 void TrackLane::paint (juce::Graphics& g)
 {
     const bool selected = arrange.getSelectedTrack() == &track;
-    g.fillAll (selected ? Theme::panel.brighter (0.03f) : Theme::panel);
+    g.fillAll (selected ? juce::Colour (0xff1a1b21) : Theme::panel);
     drawGrid (g, arrange, getLocalBounds(), false);
-    g.setColour (Theme::line);
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
 }
 
@@ -895,14 +939,16 @@ Ruler::Ruler (ArrangeView& a) : arrange (a) {}
 void Ruler::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds();
-    g.fillAll (Theme::panel2);
+    juce::ColourGradient bg (Theme::panel2.brighter (0.03f), 0, 0, Theme::panel2, 0, (float) getHeight(), false);
+    g.setGradientFill (bg);
+    g.fillRect (r);
 
     auto& ts = arrange.edit.tempoSequence;
     auto& transport = arrange.edit.getTransport();
 
-    // Cycle-Bereich (oberer Streifen)
+    // Cycle-Streifen oben
     auto cycleStrip = r.removeFromTop (12);
-    g.setColour (Theme::panel3);
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
     g.fillRect (cycleStrip);
 
     auto loop = transport.getLoopRange();
@@ -910,12 +956,28 @@ void Ruler::paint (juce::Graphics& g)
     {
         auto x1 = arrange.view.timeToX (loop.getStart());
         auto x2 = arrange.view.timeToX (loop.getEnd());
-        auto c = transport.looping ? juce::Colour (0xfff7c948) : Theme::textDim.withAlpha (0.5f);
-        g.setColour (c.withAlpha (transport.looping ? 0.85f : 0.5f));
-        g.fillRoundedRectangle (juce::Rectangle<float> (x1, 1.0f, x2 - x1, 10.0f), 3.0f);
+        auto bar = juce::Rectangle<float> (x1, 1.5f, x2 - x1, 9.0f);
+
+        if (transport.looping)
+        {
+            juce::ColourGradient cg (Theme::cycle.brighter (0.2f), 0, bar.getY(), Theme::cycle.darker (0.15f), 0, bar.getBottom(), false);
+            g.setGradientFill (cg);
+        }
+        else
+        {
+            g.setColour (Theme::textFaint.withAlpha (0.6f));
+        }
+
+        g.fillRoundedRectangle (bar, 4.5f);
+
+        // Cycle-Bereich dezent in den Spuren andeuten
+        if (transport.looping)
+        {
+            g.setColour (Theme::cycle.withAlpha (0.06f));
+            g.fillRect (juce::Rectangle<float> (x1, 12.0f, x2 - x1, (float) getHeight() - 12.0f));
+        }
     }
 
-    // Takte
     auto t1 = arrange.view.xToTime (0.0f);
     auto t2 = arrange.view.xToTime ((float) getWidth());
     auto beatsPerBar = juce::jmax (1, ts.getTimeSigAt (t1).numerator.get());
@@ -925,7 +987,7 @@ void Ruler::paint (juce::Graphics& g)
     auto bar1 = juce::jmax (0, (int) std::floor (ts.toBarsAndBeats (t1).getTotalBars()));
     auto bar2 = (int) std::ceil (ts.toBarsAndBeats (t2).getTotalBars()) + 1;
 
-    g.setFont (Theme::font (11.0f, true));
+    g.setFont (Theme::font (11.0f, Theme::Weight::semibold));
 
     for (int b = bar1; b <= bar2; ++b)
     {
@@ -933,19 +995,25 @@ void Ruler::paint (juce::Graphics& g)
 
         if (b % barStep == 0)
         {
-            g.setColour (Theme::textDim);
-            g.drawVerticalLine ((int) x, (float) r.getY(), (float) r.getBottom());
-            g.setColour (Theme::text.withAlpha (0.85f));
-            g.drawText (juce::String (b + 1), (int) x + 4, r.getY(), 40, r.getHeight(), juce::Justification::centredLeft);
+            g.setColour (Theme::textFaint);
+            g.drawVerticalLine ((int) x, (float) r.getY() + 3.0f, (float) r.getBottom());
+            g.setColour (Theme::text.withAlpha (0.8f));
+            g.drawText (juce::String (b + 1), (int) x + 5, r.getY(), 40, r.getHeight(), juce::Justification::centredLeft);
         }
-        else if (barPx > 20)
+
+        // Schläge
+        if (barPx > 60)
         {
-            g.setColour (Theme::line);
-            g.drawVerticalLine ((int) x, (float) r.getBottom() - 5.0f, (float) r.getBottom());
+            for (int beat = 1; beat < beatsPerBar; ++beat)
+            {
+                auto bx = arrange.view.timeToX (ts.toTime (te::tempo::BarsAndBeats { b, te::BeatDuration::fromBeats (beat) }));
+                g.setColour (Theme::line.brighter (0.2f));
+                g.drawVerticalLine ((int) bx, (float) r.getBottom() - 5.0f, (float) r.getBottom());
+            }
         }
     }
 
-    g.setColour (Theme::line);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
 }
 
@@ -1030,16 +1098,23 @@ void PlayheadOverlay::paint (juce::Graphics& g)
 {
     auto x = arrange.view.timeToX (arrange.edit.getTransport().getPosition());
 
-    if (x < 0 || x > getWidth())
+    if (x < -6 || x > getWidth() + 6)
         return;
 
     auto c = arrange.edit.getTransport().isRecording() ? Theme::rec : juce::Colours::white;
-    g.setColour (c.withAlpha (0.9f));
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillRect (juce::Rectangle<float> (x + 0.5f, 0.0f, 2.0f, (float) getHeight()));
+    g.setColour (c.withAlpha (0.95f));
     g.fillRect (juce::Rectangle<float> (x - 0.5f, 0.0f, 1.5f, (float) getHeight()));
 
     juce::Path tri;
-    tri.addTriangle (x - 6.0f, 0.0f, x + 6.0f, 0.0f, x, 8.0f);
-    g.fillPath (tri);
+    tri.startNewSubPath (x - 6.0f, 0.0f);
+    tri.lineTo (x + 6.5f, 0.0f);
+    tri.lineTo (x + 6.5f, 5.0f);
+    tri.lineTo (x + 0.25f, 11.0f);
+    tri.lineTo (x - 6.0f, 5.0f);
+    tri.closeSubPath();
+    g.fillPath (tri.createPathWithRoundedCorners (2.0f));
 }
 
 //==============================================================================
@@ -1060,6 +1135,9 @@ ArrangeView::ArrangeView (te::Edit& e, ViewState& v, te::SelectionManager& s)
     addTrackButton.setWantsKeyboardFocus (false);
     addTrackButton.setMouseClickGrabsKeyboardFocus (false);
     addTrackButton.onClick = [this] { if (onAddTrack) onAddTrack(); };
+    addTrackButton.setTooltip ("Neue Spur (Cmd+T)");
+    addAndMakeVisible (emptyImportButton);
+    emptyImportButton.onClick = [this] { if (onImportRequested) onImportRequested(); };
 
     edit.state.addListener (this);
     edit.getTransport().addChangeListener (this);
@@ -1158,39 +1236,78 @@ void ArrangeView::layoutRows()
         y += view.trackHeight;
     }
 
-    addTrackButton.setBounds (0, 0, 0, 0);
     rowsHolder.setSize (w, juce::jmax (y + 60, viewport.getHeight()));
 
-    // "+ Spur"-Knopf unter die letzte Spur
-    addTrackButton.setBounds (viewport.getX() + 12, viewport.getY() + y - viewport.getViewPositionY() + 12, 110, 28);
-    addTrackButton.setVisible (addTrackButton.getBottom() < viewport.getBottom());
+    // "+ Spur" oben in der Ecke über den Spurköpfen
+    addTrackButton.setBounds (getHeaderWidth() - 86, 4, 78, 22);
+
+    const bool empty = Helpers::getEndOfContent (edit) <= te::TimePosition();
+    auto emptyArea = viewport.getBounds().withTrimmedLeft (getHeaderWidth()).withTrimmedBottom (60);
+    emptyImportButton.setVisible (empty && emptyArea.getHeight() > 240);
+    emptyImportButton.setBounds (emptyArea.getCentreX() - 75, emptyArea.getCentreY() + 105 - 52, 150, 34);
 }
 
 void ArrangeView::paint (juce::Graphics& g)
 {
     g.fillAll (Theme::panel);
 
-    // Platzhalter über den Spurköpfen
-    g.setColour (Theme::panel2);
-    g.fillRect (0, 0, getHeaderWidth(), 30);
-    g.setColour (Theme::textDim);
-    g.setFont (Theme::font (11.0f, true));
-    g.drawText ("SPUREN", 12, 0, getHeaderWidth() - 12, 30, juce::Justification::centredLeft);
-    g.setColour (Theme::line);
+    // Kopf über den Spurköpfen
+    auto corner = juce::Rectangle<int> (0, 0, getHeaderWidth(), 30);
+    g.setColour (Theme::panel2.brighter (0.02f));
+    g.fillRect (corner);
+    Theme::drawCaps (g, juce::String (rows.size()) + (rows.size() == 1 ? " Spur" : " Spuren"), corner.withTrimmedLeft (16).withTrimmedRight (90),
+                     juce::Justification::centredLeft, 9.5f, Theme::textDim);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
     g.drawHorizontalLine (29, 0.0f, (float) getHeaderWidth());
+    g.setColour (Theme::line);
     g.drawVerticalLine (getHeaderWidth() - 1, 0.0f, 30.0f);
 
-    if (rows.isEmpty())
-    {
-        g.setColour (Theme::textDim);
-        g.setFont (Theme::font (16.0f));
-        g.drawFittedText (juce::String::fromUTF8 ("Zieh deinen Beat (WAV/MP3) hier rein\noder klick oben auf „Beat laden“."),
-                          getLocalBounds().withTrimmedLeft (getHeaderWidth()).withTrimmedTop (30), juce::Justification::centred, 2);
-    }
+    // Spalte unter den Spurköpfen
+    g.setColour (Theme::panel2);
+    g.fillRect (0, 30, getHeaderWidth(), getHeight() - 30);
+}
+
+void ArrangeView::paintEmptyState (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    auto card = area.withSizeKeepingCentre (juce::jmin (440, area.getWidth() - 40), 210).toFloat();
+    g.setColour (juce::Colours::black.withAlpha (0.25f));
+    g.fillRoundedRectangle (card.translated (0, 6), 18.0f);
+    Theme::drawPanel (g, card, 18.0f, Theme::panel2);
+
+    // gestrichelter Rand als Drop-Zone
+    juce::Path border;
+    border.addRoundedRectangle (card.reduced (10.0f), 12.0f);
+    juce::Path dashed;
+    const float dashes[] = { 6.0f, 5.0f };
+    juce::PathStrokeType (1.2f).createDashedStroke (dashed, border, dashes, 2);
+    g.setColour (Theme::accent.withAlpha (0.35f));
+    g.fillPath (dashed);
+
+    auto inner = card.reduced (24.0f, 22.0f);
+    auto iconArea = inner.removeFromTop (54.0f).withSizeKeepingCentre (54.0f, 54.0f);
+    juce::ColourGradient ig (Theme::accent.withAlpha (0.3f), iconArea.getX(), iconArea.getY(), Theme::accent2.withAlpha (0.15f), iconArea.getRight(), iconArea.getBottom(), false);
+    g.setGradientFill (ig);
+    g.fillEllipse (iconArea);
+    Icons::draw (g, Icons::Type::waveform, iconArea.reduced (13.0f), Theme::accent, 2.0f);
+
+    inner.removeFromTop (12.0f);
+    g.setColour (Theme::text);
+    g.setFont (Theme::font (17.0f, Theme::Weight::bold));
+    g.drawText ("Zieh deinen Beat hier rein", inner.removeFromTop (24.0f), juce::Justification::centred);
+    g.setColour (Theme::textDim);
+    g.setFont (Theme::font (13.0f));
+    g.drawText (juce::String::fromUTF8 ("WAV, AIFF oder MP3 – BPM wird aus dem Dateinamen erkannt"), inner.removeFromTop (20.0f), juce::Justification::centred);
 }
 
 void ArrangeView::paintOverChildren (juce::Graphics& g)
 {
+    if (Helpers::getEndOfContent (edit) <= te::TimePosition() && ! edit.getTransport().isRecording())
+    {
+        auto area = viewport.getBounds().withTrimmedLeft (getHeaderWidth());
+        if (area.getHeight() > 240)
+            paintEmptyState (g, area.withTrimmedBottom (60));
+    }
+
     if (! dropHighlight.isEmpty())
     {
         g.setColour (Theme::accent.withAlpha (0.18f));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Widgets.h"
 
 //==============================================================================
 /** Plugin-Auswahl: Mikser, Waves, andere Hersteller, eingebaute Effekte. */
@@ -42,6 +43,8 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override  { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override   { repaint(); }
 
     te::Plugin::Ptr plugin;
 
@@ -72,7 +75,9 @@ private:
     juce::Slider fader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
     juce::Slider pan { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::Label dbLabel;
-    juce::TextButton muteButton { "M" }, soloButton { "S" };
+    PillButton muteButton { "M", std::nullopt, Theme::mute, PillButton::Style::round },
+               soloButton { "S", std::nullopt, Theme::solo, PillButton::Style::round };
+    juce::Rectangle<int> faderScaleArea, nameChipArea;
     LevelMeter meter;
 
     void timerCallback() override;
@@ -110,4 +115,38 @@ private:
     {
         return v.hasType (te::IDs::PLUGIN) || v.hasType (te::IDs::TRACK);
     }
+};
+
+//==============================================================================
+/** Logic-artiger Inspector links: Kanalzug der gewählten Spur + Master. */
+class InspectorView : public juce::Component,
+                      private juce::ValueTree::Listener,
+                      private juce::AsyncUpdater
+{
+public:
+    explicit InspectorView (te::Edit&);
+    ~InspectorView() override;
+
+    void setTrack (te::AudioTrack*);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    static constexpr int preferredWidth = 236;
+
+private:
+    te::Edit& edit;
+    te::Track::Ptr track;
+    std::unique_ptr<ChannelStrip> trackStrip, masterStrip;
+
+    void rebuild();
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& c) override         { if (c.hasType (te::IDs::PLUGIN)) triggerAsyncUpdate(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& c, int) override  { if (c.hasType (te::IDs::PLUGIN) || c.hasType (te::IDs::TRACK)) triggerAsyncUpdate(); }
+    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override           { triggerAsyncUpdate(); }
+    void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
+    {
+        if ((v.hasType (te::IDs::TRACK) && (id == te::IDs::name || id == te::IDs::colour))
+            || (v.hasType (te::IDs::PLUGIN) && id == te::IDs::enabled))
+            triggerAsyncUpdate();
+    }
+    void handleAsyncUpdate() override  { rebuild(); }
 };

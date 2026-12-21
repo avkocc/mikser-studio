@@ -46,6 +46,12 @@ juce_add_gui_app(MikserStudio
 
 juce_generate_juce_header(MikserStudio)
 
+juce_add_binary_data(MikserStudioData SOURCES
+    Resources/Fonts/Inter-Regular.otf
+    Resources/Fonts/Inter-SemiBold.otf
+    Resources/Fonts/Inter-Bold.otf
+    Resources/Fonts/JetBrainsMono-SemiBold.ttf)
+
 target_sources(MikserStudio PRIVATE
     Source/Main.cpp
     Source/StudioComponent.cpp
@@ -74,7 +80,8 @@ target_link_libraries(MikserStudio PRIVATE
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
+    juce::juce_recommended_config_flags
+    MikserStudioData)
 
 if (APPLE)
     target_compile_options(MikserStudio PRIVATE "-fno-aligned-allocation")

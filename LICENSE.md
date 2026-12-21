@@ -17,3 +17,4 @@ Vollständiger Lizenztext: https://www.gnu.org/licenses/agpl-3.0.txt
 - Tracktion Engine – GPLv3 (oder später) / kommerziell – https://github.com/Tracktion/tracktion_engine
 - JUCE – AGPLv3 / kommerziell – https://github.com/juce-framework/JUCE
 - `Source/PluginWindow.h` basiert auf den Beispielen der Tracktion Engine (GPLv3).
+- Schriften Inter und JetBrains Mono – SIL Open Font License 1.1 (siehe `Resources/Fonts/*-OFL.txt`)

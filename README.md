@@ -28,6 +28,12 @@ Beats baust du weiter in FL Studio; hier landen Beat + Vocals, werden gemischt, 
 - Lautheit: unverändert, −14 LUFS (Streaming) oder −9 LUFS (laut), True Peak max. −1 dB
 - Stems: jede Spur einzeln (z. B. fürs Studio deines Kollegen)
 
+**Design**
+- Grafit-Look wie Logic, mit Mikser-Akzentfarbe, Inter- und JetBrains-Mono-Schrift (beide OFL)
+- Inspector links (I): Kanalzug der gewählten Spur + Master
+- Mixer unten (X), Höhe per Trennleiste ziehbar
+- Startbildschirm mit „Neues Projekt“, „Öffnen“ und zuletzt benutzten Songs
+
 **Sonstiges**
 - Projekte unter `~/Musik/Mikser Studio/<Songname>/` – alles relativ, Ordner lässt sich verschieben
 - Automatisches Speichern alle 60 s und nach jeder Aufnahme
@@ -42,6 +48,7 @@ Beats baust du weiter in FL Studio; hier landen Beat + Vocals, werden gemischt, 
 | C | Cycle an/aus |
 | K | Metronom |
 | X | Mixer ein/aus |
+| I | Inspector ein/aus |
 | S | Region am Playhead teilen |
 | ⌫ | Region löschen |
 | ⌘Z / ⇧⌘Z | Rückgängig / Wiederholen |

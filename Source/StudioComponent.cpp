@@ -1,64 +1,13 @@
 #include "StudioComponent.h"
 
 //==============================================================================
-void TransportButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
-{
-    auto r = getLocalBounds().toFloat().reduced (1.0f);
-    const bool on = getToggleState();
-
-    auto bg = on ? onColour.withAlpha (icon == Icon::record ? 0.9f : 0.25f) : Theme::panel3;
-    if (highlighted) bg = bg.brighter (0.08f);
-    if (down)        bg = bg.darker (0.15f);
-
-    g.setColour (bg);
-    g.fillRoundedRectangle (r, 7.0f);
-    g.setColour (juce::Colours::white.withAlpha (on ? 0.25f : 0.06f));
-    g.drawRoundedRectangle (r, 7.0f, 1.0f);
-
-    auto c = r.getCentre();
-    auto s = juce::jmin (r.getWidth(), r.getHeight()) * 0.22f;
-    auto fg = on ? (icon == Icon::record ? juce::Colours::white : onColour) : Theme::text;
-    g.setColour (fg);
-
-    juce::Path p;
-
-    switch (icon)
-    {
-        case Icon::play:
-            p.addTriangle (c.x - s * 0.8f, c.y - s, c.x - s * 0.8f, c.y + s, c.x + s * 1.1f, c.y);
-            g.fillPath (p);
-            break;
-        case Icon::stop:
-            g.fillRoundedRectangle (juce::Rectangle<float> (s * 1.8f, s * 1.8f).withCentre (c), 2.0f);
-            break;
-        case Icon::record:
-            g.setColour (on ? juce::Colours::white : Theme::rec);
-            g.fillEllipse (juce::Rectangle<float> (s * 2.0f, s * 2.0f).withCentre (c));
-            break;
-        case Icon::toStart:
-            g.fillRect (juce::Rectangle<float> (c.x - s * 1.1f, c.y - s, 2.5f, s * 2.0f));
-            p.addTriangle (c.x + s * 0.9f, c.y - s, c.x + s * 0.9f, c.y + s, c.x - s * 0.7f, c.y);
-            g.fillPath (p);
-            break;
-        case Icon::cycle:
-        {
-            juce::Path arc;
-            arc.addCentredArc (c.x, c.y, s * 1.1f, s * 0.8f, 0.0f, 0.4f, juce::MathConstants<float>::twoPi - 0.4f, true);
-            g.strokePath (arc, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            auto tip = juce::Point<float> (c.x - s * 0.45f, c.y - s * 0.75f);
-            p.addTriangle (tip.x - 4.0f, tip.y - 4.0f, tip.x - 4.0f, tip.y + 4.0f, tip.x + 2.5f, tip.y);
-            g.fillPath (p);
-            break;
-        }
-    }
-}
-
-//==============================================================================
 TransportDisplay::TransportDisplay (te::Edit& e) : edit (e)
 {
     bpmLabel.setEditable (false, true, false);
     bpmLabel.setJustificationType (juce::Justification::centred);
-    bpmLabel.setFont (Theme::font (18.0f, true));
+    bpmLabel.setFont (Theme::mono (16.0f));
+    bpmLabel.setColour (juce::Label::textWhenEditingColourId, Theme::text);
+    bpmLabel.setColour (juce::Label::backgroundWhenEditingColourId, Theme::panel3);
     bpmLabel.setColour (juce::Label::textColourId, Theme::accent);
     bpmLabel.setTooltip ("Doppelklick: Tempo eingeben");
     bpmLabel.onTextChange = [this]
@@ -90,57 +39,70 @@ void TransportDisplay::refreshBpm()
 void TransportDisplay::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff0b0c0e));
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (Theme::line);
-    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
 
-    auto pos = edit.getTransport().getPosition();
-    auto& ts = edit.tempoSequence;
-    auto& sig = ts.getTimeSigAt (pos);
+    // dunkles Glas-Display
+    juce::ColourGradient grad (juce::Colour (0xff0a0b0e), 0, r.getY(), juce::Colour (0xff121319), 0, r.getBottom(), false);
+    g.setGradientFill (grad);
+    g.fillRoundedRectangle (r, 10.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawHorizontalLine ((int) r.getBottom() - 1, r.getX() + 10, r.getRight() - 10);
 
-    auto area = getLocalBounds().reduced (12, 4);
-    auto bars = area.removeFromLeft (120);
-    auto time = area.removeFromLeft (100);
-    area.removeFromLeft (8);
-    auto bpmArea = area.removeFromLeft (70);
-    auto sigArea = area;
+    auto& transport = edit.getTransport();
+    auto pos = transport.getPosition();
+    auto& sig = edit.tempoSequence.getTimeSigAt (pos);
 
-    auto drawField = [&g] (juce::Rectangle<int> a, const juce::String& big, const juce::String& small, juce::Colour c)
+    auto fields = getFieldAreas();
+
+    auto drawField = [&g] (juce::Rectangle<int> a, const juce::String& big, const juce::String& small, juce::Colour c, float size)
     {
         g.setColour (c);
-        g.setFont (Theme::font (19.0f, true));
-        g.drawText (big, a.withTrimmedBottom (12), juce::Justification::centred);
-        g.setColour (Theme::textDim);
-        g.setFont (Theme::font (9.5f, true));
-        g.drawText (small, a.removeFromBottom (12), juce::Justification::centred);
+        g.setFont (Theme::mono (size));
+        g.drawText (big, a.withTrimmedBottom (13).translated (0, 2), juce::Justification::centred);
+        Theme::drawCaps (g, small, a.removeFromBottom (14), juce::Justification::centred, 8.5f, Theme::textFaint);
     };
 
-    drawField (bars, Helpers::formatBarsBeats (edit, pos), "TAKT", Theme::text);
-    drawField (time, Helpers::formatTime (pos.inSeconds()), "ZEIT", Theme::text);
-    drawField (bpmArea, {}, "BPM", Theme::accent);
-    drawField (sigArea, juce::String (sig.numerator.get()) + "/" + juce::String (sig.denominator.get()), "TAKTART", Theme::text);
+    auto mainCol = transport.isRecording() ? Theme::rec : (transport.isPlaying() ? Theme::play : Theme::text);
+    drawField (fields[0], Helpers::formatBarsBeats (edit, pos), "Takt", mainCol, 22.0f);
+    drawField (fields[1], Helpers::formatTime (pos.inSeconds()), "Zeit", Theme::text.withAlpha (0.85f), 16.0f);
+    drawField (fields[2], {}, "BPM", Theme::accent, 16.0f);
+    drawField (fields[3], juce::String (sig.numerator.get()) + "/" + juce::String (sig.denominator.get()), "Taktart", Theme::text.withAlpha (0.85f), 16.0f);
 
-    g.setColour (Theme::line);
-    g.drawVerticalLine (bars.getRight(), r.getY() + 8, r.getBottom() - 8);
-    g.drawVerticalLine (time.getRight() + 4, r.getY() + 8, r.getBottom() - 8);
-    g.drawVerticalLine (bpmArea.getRight(), r.getY() + 8, r.getBottom() - 8);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    for (int i = 0; i < 3; ++i)
+        g.fillRect (juce::Rectangle<float> ((float) fields[(size_t) i].getRight(), r.getY() + 10.0f, 1.0f, r.getHeight() - 20.0f));
+
+    // Aufnahme-Punkt
+    if (transport.isRecording())
+    {
+        auto dot = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ r.getX() + 12.0f, r.getY() + 12.0f });
+        g.setColour (Theme::rec.withAlpha ((juce::Time::getMillisecondCounter() / 500) % 2 ? 1.0f : 0.35f));
+        g.fillEllipse (dot);
+    }
+}
+
+std::array<juce::Rectangle<int>, 4> TransportDisplay::getFieldAreas() const
+{
+    auto area = getLocalBounds().reduced (10, 4);
+    auto total = (float) area.getWidth();
+    std::array<juce::Rectangle<int>, 4> f;
+    f[0] = area.removeFromLeft ((int) (total * 0.36f));
+    f[1] = area.removeFromLeft ((int) (total * 0.26f));
+    f[2] = area.removeFromLeft ((int) (total * 0.20f));
+    f[3] = area;
+    return f;
 }
 
 void TransportDisplay::resized()
 {
-    auto area = getLocalBounds().reduced (12, 4);
-    area.removeFromLeft (228);
-    bpmLabel.setBounds (area.removeFromLeft (70).withTrimmedBottom (12));
+    bpmLabel.setBounds (getFieldAreas()[2].withTrimmedBottom (13).translated (0, 2));
 }
 
 void TransportDisplay::mouseDown (const juce::MouseEvent& e)
 {
     // Klick auf die Taktart: 4/4 <-> 3/4 <-> 6/8
-    auto area = getLocalBounds().reduced (12, 4);
-    area.removeFromLeft (298);
-
-    if (area.contains (e.getPosition()))
+    if (getFieldAreas()[3].contains (e.getPosition()))
     {
         te::TimeSigSetting::Ptr ts (edit.tempoSequence.getTimeSig (0));
         juce::PopupMenu m;
@@ -158,15 +120,33 @@ StudioComponent::StudioComponent (te::Engine& e) : engine (e)
 
     for (auto* b : std::initializer_list<juce::Component*> { &projectButton, &importButton, &toStartButton, &playButton, &recordButton,
                                                              &cycleButton, &metronomeButton, &countInButton, &snapButton,
-                                                             &lowLatencyButton, &mixerButton, &exportButton, &statusLabel })
+                                                             &lowLatencyButton, &inspectorButton, &mixerButton, &exportButton, &statusLabel })
     {
         addAndMakeVisible (b);
         b->setWantsKeyboardFocus (false);
         b->setMouseClickGrabsKeyboardFocus (false);
     }
 
+    recordButton.setIconColourWhenOff (Theme::rec);
+    playButton.setIconColourWhenOff (Theme::text);
+    toStartButton.setIconColourWhenOff (Theme::text);
+    cycleButton.setIconColourWhenOff (Theme::text);
+    recordButton.setGlowWhenOn (true);
+    lowLatencyButton.setGlowWhenOn (true);
+    projectButton.setTooltip (juce::String::fromUTF8 ("Projekt: Neu, Öffnen, Speichern, Export, Einstellungen"));
+
     statusLabel.setJustificationType (juce::Justification::centredRight);
     statusLabel.setFont (Theme::font (12.0f));
+    statusLabel.setMinimumHorizontalScale (0.7f);
+
+    addAndMakeVisible (divider);
+    divider.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    divider.onDrag = [this] (int dy)
+    {
+        if (dy == 0) mixerHeightAtDragStart = mixerHeight;
+        mixerHeight = juce::jlimit (220, juce::jmax (240, getHeight() - 300), mixerHeightAtDragStart - dy);
+        resized();
+    };
     statusLabel.setColour (juce::Label::textColourId, Theme::textDim);
 
     projectButton.onClick   = [this] { showProjectMenu(); };
@@ -213,8 +193,12 @@ StudioComponent::StudioComponent (te::Engine& e) : engine (e)
         updateButtons();
     };
     snapButton.onClick      = [this] { view.snapToGrid = ! view.snapToGrid; updateButtons(); };
-    lowLatencyButton.onClick = [this] { setLowLatency (lowLatencyBypassed.empty() && ! lowLatencyButton.getToggleState()); };
-    mixerButton.onClick     = [this] { mixerVisible = ! mixerVisible; updateButtons(); resized(); };
+    lowLatencyButton.onClick = [this] { setLowLatency (! lowLatencyActive); };
+    mixerButton.onClick     = [this] { mixerVisible = ! mixerVisible; getSettings().setValue ("mixerVisible", mixerVisible); updateButtons(); resized(); };
+    inspectorButton.onClick = [this] { inspectorVisible = ! inspectorVisible; getSettings().setValue ("inspectorVisible", inspectorVisible); updateButtons(); resized(); };
+    inspectorButton.setTooltip ("Inspector ein/aus (I)");
+    mixerVisible = getSettings().getBoolValue ("mixerVisible", false);
+    inspectorVisible = getSettings().getBoolValue ("inspectorVisible", true);
     exportButton.onClick    = [this] { exportAudio(); };
 
     toStartButton.setTooltip ("Zum Anfang (Enter)");
@@ -222,9 +206,9 @@ StudioComponent::StudioComponent (te::Engine& e) : engine (e)
     recordButton.setTooltip ("Aufnahme (R)");
     cycleButton.setTooltip (juce::String::fromUTF8 ("Cycle an/aus (C) – Bereich oben im Lineal ziehen"));
     metronomeButton.setTooltip ("Metronom (K)");
-    countInButton.setTooltip (juce::String::fromUTF8 ("1 Takt Einzähler vor der Aufnahme"));
-    snapButton.setTooltip (juce::String::fromUTF8 ("Regionen am Raster einrasten (⌥ beim Ziehen = frei)"));
-    lowLatencyButton.setTooltip (juce::String::fromUTF8 ("Umgeht beim Einsingen alle Plugins mit Verzögerung (z. B. Lookahead), damit du dich ohne Delay hörst"));
+    countInButton.setTooltip (juce::String::fromUTF8 ("Einzähler: 1 Takt vor der Aufnahme"));
+    snapButton.setTooltip (juce::String::fromUTF8 ("Raster: Regionen einrasten (⌥ beim Ziehen = frei)"));
+    lowLatencyButton.setTooltip (juce::String::fromUTF8 ("Low Latency: umgeht beim Einsingen alle Plugins mit Verzögerung, damit du dich ohne Delay hörst"));
     mixerButton.setTooltip ("Mixer ein/aus (X)");
 
     PluginChooser::onScanRequested() = [this] { showPluginScanner(); };
@@ -246,6 +230,7 @@ StudioComponent::StudioComponent (te::Engine& e) : engine (e)
 
     startTimerHz (10);
     setSize (1440, 900);
+    showWelcome();
 }
 
 StudioComponent::~StudioComponent()
@@ -285,8 +270,10 @@ void StudioComponent::setEdit (std::unique_ptr<te::Edit> newEdit, bool isNew)
 {
     arrange.reset();
     mixer.reset();
+    inspector.reset();
     display.reset();
     lowLatencyBypassed.clear();
+    lowLatencyActive = false;
     selection.deselectAll();
 
     if (edit != nullptr)
@@ -302,6 +289,8 @@ void StudioComponent::setEdit (std::unique_ptr<te::Edit> newEdit, bool isNew)
 
     projectRoot = edit->editFileRetriever ? edit->editFileRetriever().getParentDirectory() : juce::File();
     getSettings().setValue ("lastProject", edit->editFileRetriever ? edit->editFileRetriever().getFullPathName() : juce::String());
+    if (edit->editFileRetriever)
+        addToRecent (edit->editFileRetriever());
 
     if (isNew)
     {
@@ -319,16 +308,35 @@ void StudioComponent::setEdit (std::unique_ptr<te::Edit> newEdit, bool isNew)
     setupInputs (isNew);
 
     view.scrollSeconds = 0.0;
-    view.onChanged = [this] { updateButtons(); };
+    view.onChanged = [this]
+    {
+        updateButtons();
+        if (inspector != nullptr && arrange != nullptr)
+            inspector->setTrack (arrange->getSelectedTrack());
+    };
 
     arrange = std::make_unique<ArrangeView> (*edit, view, selection);
     arrange->onImportFile = [this] (const juce::File& f, te::AudioTrack* t, te::TimePosition pos) { importAudioFile (f, t, pos); };
     arrange->onAddTrack = [this] { addTrack(); };
+    arrange->onImportRequested = [this] { importButton.triggerClick(); };
     arrange->onDeleteTrack = [this] (te::AudioTrack& t) { deleteTrack (t); };
     addAndMakeVisible (*arrange);
 
     mixer = std::make_unique<MixerView> (*edit);
     addAndMakeVisible (*mixer);
+
+    inspector = std::make_unique<InspectorView> (*edit);
+    addAndMakeVisible (*inspector);
+
+    // Am Anfang die erste Vocal-Spur auswählen, damit der Inspector etwas zeigt
+    {
+        auto tracks = te::getAudioTracks (*edit);
+        te::AudioTrack* first = nullptr;
+        for (auto t : tracks)
+            if (t->getName().startsWithIgnoreCase ("Vocal")) { first = t; break; }
+        if (first == nullptr && ! tracks.isEmpty()) first = tracks.getFirst();
+        if (first != nullptr) arrange->selectTrack (first);
+    }
 
     display = std::make_unique<TransportDisplay> (*edit);
     display->onBpmChanged = [this] (double bpm)
@@ -795,6 +803,7 @@ void StudioComponent::setLowLatency (bool shouldBeOn)
             showStatus (juce::String::fromUTF8 ("Low Latency aus – ") + juce::String ((int) lowLatencyBypassed.size()) + " Plugin(s) wieder aktiv");
 
         lowLatencyBypassed.clear();
+        lowLatencyActive = false;
         updateButtons();
         return;
     }
@@ -825,7 +834,7 @@ void StudioComponent::setLowLatency (bool shouldBeOn)
 
     collect (edit->getMasterPluginList(), nullptr);
 
-    lowLatencyButton.setToggleState (true, juce::dontSendNotification);
+    lowLatencyActive = true;
     showStatus (lowLatencyBypassed.empty() ? juce::String (juce::String::fromUTF8 ("Low Latency an – keine Plugins mit Verzögerung gefunden"))
                                            : juce::String::fromUTF8 ("Low Latency an – ") + juce::String ((int) lowLatencyBypassed.size()) + " Plugin(s) umgangen");
     updateButtons();
@@ -1068,11 +1077,245 @@ void StudioComponent::startRender (te::Renderer::Parameters params, std::vector<
 }
 
 //==============================================================================
+juce::Array<juce::File> StudioComponent::getRecentProjects()
+{
+    juce::StringArray paths;
+    paths.addLines (getSettings().getValue ("recentProjects"));
+
+    juce::Array<juce::File> result;
+    for (auto& p : paths)
+        if (juce::File (p).existsAsFile())
+            result.add (juce::File (p));
+
+    return result;
+}
+
+void StudioComponent::addToRecent (const juce::File& f)
+{
+    juce::StringArray paths;
+    paths.addLines (getSettings().getValue ("recentProjects"));
+    paths.removeString (f.getFullPathName());
+    paths.insert (0, f.getFullPathName());
+    paths.removeEmptyStrings();
+    while (paths.size() > 10)
+        paths.remove (paths.size() - 1);
+    getSettings().setValue ("recentProjects", paths.joinIntoString ("\n"));
+}
+
+namespace
+{
+    /** Startbildschirm wie bei Logic: neu, öffnen, zuletzt benutzt. */
+    struct WelcomeOverlay : public juce::Component
+    {
+        WelcomeOverlay (juce::Array<juce::File> recentFiles, juce::File currentFile)
+            : recent (std::move (recentFiles)), current (currentFile)
+        {
+            for (auto* b : { &newButton, &openButton, &continueButton })
+                addAndMakeVisible (b);
+
+            continueButton.setLabel (current.existsAsFile() ? juce::String::fromUTF8 ("Weiter mit „") + current.getFileNameWithoutExtension() + juce::String::fromUTF8 ("“")
+                                                            : juce::String ("Los geht's"));
+            newButton.onClick = [this] { if (onNew) onNew(); };
+            openButton.onClick = [this] { if (onOpen) onOpen(); };
+            continueButton.onClick = [this] { if (onClose) onClose(); };
+            setWantsKeyboardFocus (true);
+        }
+
+        juce::Rectangle<int> getCard() const   { return getLocalBounds().withSizeKeepingCentre (760, 470); }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (juce::Colours::black.withAlpha (0.62f));
+
+            auto card = getCard().toFloat();
+            Theme::glow (g, card, Theme::accent2, 18.0f, 0.18f);
+            juce::ColourGradient bg (Theme::panel2, card.getX(), card.getY(), Theme::bg, card.getRight(), card.getBottom(), false);
+            g.setGradientFill (bg);
+            g.fillRoundedRectangle (card, 18.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.08f));
+            g.drawRoundedRectangle (card.reduced (0.5f), 18.0f, 1.0f);
+
+            // linke Seite: Logo + Titel
+            auto left = card.removeFromLeft (300.0f).reduced (34.0f, 36.0f);
+            auto logo = left.removeFromTop (64.0f).withWidth (64.0f);
+            juce::ColourGradient lg (Theme::accent, logo.getX(), logo.getY(), Theme::accent2, logo.getRight(), logo.getBottom(), false);
+            g.setGradientFill (lg);
+            g.fillRoundedRectangle (logo, 16.0f);
+            Icons::draw (g, Icons::Type::waveform, logo.reduced (14.0f), juce::Colours::white, 2.4f);
+
+            left.removeFromTop (22.0f);
+            g.setColour (Theme::text);
+            g.setFont (Theme::font (28.0f, Theme::Weight::bold));
+            g.drawText ("Mikser Studio", left.removeFromTop (36.0f), juce::Justification::centredLeft);
+            g.setColour (Theme::textDim);
+            g.setFont (Theme::font (13.5f));
+            g.drawFittedText (juce::String::fromUTF8 ("Aufnehmen, mixen, mastern.\nBeat rein, Vocals drauf, fertig."),
+                              left.removeFromTop (44.0f).toNearestInt(), juce::Justification::topLeft, 2);
+
+            g.setColour (Theme::textFaint);
+            g.setFont (Theme::font (11.0f));
+            g.drawText (juce::String::fromUTF8 ("by Avko  ·  v") + juce::String (JUCE_APPLICATION_VERSION_STRING), left.removeFromBottom (16.0f), juce::Justification::bottomLeft);
+
+            // rechte Seite: zuletzt benutzt
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.drawVerticalLine ((int) card.getX(), card.getY() + 30.0f, card.getBottom() - 30.0f);
+
+            auto list = getListArea();
+            Theme::drawCaps (g, "Zuletzt benutzt", list.removeFromTop (22), juce::Justification::centredLeft);
+
+            if (recent.isEmpty())
+            {
+                g.setColour (Theme::textFaint);
+                g.setFont (Theme::font (13.0f));
+                g.drawText ("Noch keine Projekte", list.removeFromTop (40), juce::Justification::centredLeft);
+            }
+
+            for (int i = 0; i < juce::jmin (6, recent.size()); ++i)
+            {
+                auto row = getRowArea (i).toFloat();
+                if (i == hoverRow)
+                {
+                    g.setColour (juce::Colours::white.withAlpha (0.06f));
+                    g.fillRoundedRectangle (row, 8.0f);
+                }
+
+                auto f = recent[i];
+                auto iconArea = row.removeFromLeft (40.0f).reduced (9.0f);
+                Icons::draw (g, Icons::Type::music, iconArea, f == current ? Theme::accent : Theme::textDim, 1.6f);
+
+                g.setColour (Theme::text);
+                g.setFont (Theme::font (13.5f, Theme::Weight::semibold));
+                g.drawText (f.getFileNameWithoutExtension(), row.removeFromTop (row.getHeight() * 0.55f).toNearestInt(), juce::Justification::bottomLeft, true);
+                g.setColour (Theme::textFaint);
+                g.setFont (Theme::font (11.0f));
+                g.drawText (f.getLastModificationTime().formatted ("%d.%m.%Y  %H:%M"), row.toNearestInt(), juce::Justification::topLeft, true);
+            }
+        }
+
+        juce::Rectangle<int> getListArea() const
+        {
+            auto card = getCard();
+            card.removeFromLeft (300);
+            auto r = card.reduced (28, 34);
+            r.removeFromBottom (58);
+            return r;
+        }
+
+        juce::Rectangle<int> getRowArea (int i) const
+        {
+            auto r = getListArea().withTrimmedTop (28);
+            return r.withHeight (46).translated (0, i * 48);
+        }
+
+        void resized() override
+        {
+            auto card = getCard();
+            auto left = card.removeFromLeft (300).reduced (34, 36);
+            left.removeFromTop (64 + 22 + 36 + 44 + 18);
+            newButton.setBounds (left.removeFromTop (36));
+            left.removeFromTop (8);
+            openButton.setBounds (left.removeFromTop (36));
+
+            auto bottom = card.reduced (28, 34).removeFromBottom (40);
+            continueButton.setBounds (bottom.removeFromRight (juce::jmin (bottom.getWidth(), 300)));
+        }
+
+        int rowAt (juce::Point<int> p) const
+        {
+            for (int i = 0; i < juce::jmin (6, recent.size()); ++i)
+                if (getRowArea (i).contains (p))
+                    return i;
+            return -1;
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            auto r = rowAt (e.getPosition());
+            if (r != hoverRow) { hoverRow = r; repaint(); }
+            setMouseCursor (r >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        }
+
+        void mouseExit (const juce::MouseEvent&) override  { hoverRow = -1; repaint(); }
+
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (auto r = rowAt (e.getPosition()); r >= 0)
+            {
+                if (recent[r] == current) { if (onClose) onClose(); }
+                else if (onOpenFile) onOpenFile (recent[r]);
+            }
+            else if (! getCard().contains (e.getPosition()) && onClose)
+            {
+                onClose();
+            }
+        }
+
+        bool keyPressed (const juce::KeyPress& k) override
+        {
+            if (k == juce::KeyPress::escapeKey || k == juce::KeyPress::returnKey) { if (onClose) onClose(); return true; }
+            return false;
+        }
+
+        juce::Array<juce::File> recent;
+        juce::File current;
+        int hoverRow = -1;
+        PillButton newButton { "Neues Projekt", Icons::Type::plus, Theme::accent },
+                   openButton { juce::String::fromUTF8 ("Projekt öffnen…"), Icons::Type::folder, Theme::accent },
+                   continueButton { "Weiter", Icons::Type::play, Theme::accent, PillButton::Style::primary };
+        std::function<void()> onNew, onOpen, onClose;
+        std::function<void (const juce::File&)> onOpenFile;
+    };
+}
+
+void StudioComponent::showWelcome()
+{
+    auto current = edit != nullptr && edit->editFileRetriever ? edit->editFileRetriever() : juce::File();
+    auto w = std::make_unique<WelcomeOverlay> (getRecentProjects(), current);
+    auto safe = juce::Component::SafePointer<StudioComponent> (this);
+
+    w->onClose = [safe] { if (safe != nullptr) safe->hideWelcome(); };
+    w->onNew = [safe] { if (safe != nullptr) { safe->hideWelcome(); safe->newProject(); } };
+    w->onOpen = [safe] { if (safe != nullptr) { safe->hideWelcome(); safe->openProject(); } };
+    w->onOpenFile = [safe] (const juce::File& f)
+    {
+        if (safe == nullptr) return;
+        auto file = f;
+        safe->hideWelcome();
+        safe->openProjectFile (file);
+    };
+
+    welcome = std::move (w);
+    addAndMakeVisible (*welcome);
+    welcome->setBounds (getLocalBounds());
+    welcome->toFront (true);
+}
+
+void StudioComponent::hideWelcome()
+{
+    if (welcome != nullptr)
+    {
+        // erst nach dem aktuellen Klick löschen
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<StudioComponent> (this)]
+        {
+            if (safe != nullptr) { safe->welcome.reset(); safe->grabKeyboardFocus(); }
+        });
+        welcome->setVisible (false);
+    }
+}
+
+//==============================================================================
 void StudioComponent::showProjectMenu()
 {
     juce::PopupMenu m;
     m.addItem (juce::String::fromUTF8 ("Neues Projekt…   ⌘N"), [this] { newProject(); });
     m.addItem (juce::String::fromUTF8 ("Öffnen…   ⌘O"), [this] { openProject(); });
+    {
+        juce::PopupMenu recentMenu;
+        for (auto f : getRecentProjects())
+            recentMenu.addItem (f.getFileNameWithoutExtension(), [this, f] { openProjectFile (f); });
+        m.addSubMenu ("Zuletzt benutzt", recentMenu, recentMenu.getNumItems() > 0);
+    }
+    m.addItem ("Startbildschirm", [this] { showWelcome(); });
     m.addItem (juce::String::fromUTF8 ("Speichern   ⌘S"), [this] { saveProject(); });
     m.addItem (juce::String::fromUTF8 ("Speichern unter…"), [this] { saveProjectAs(); });
     m.addItem ("Projektordner im Finder zeigen", [this] { if (projectRoot.isDirectory()) projectRoot.revealToUser(); });
@@ -1162,6 +1405,8 @@ bool StudioComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('c'))                                       { cycleButton.triggerClick(); return true; }
     if (key == juce::KeyPress ('k'))                                       { metronomeButton.triggerClick(); return true; }
     if (key == juce::KeyPress ('x'))                                       { mixerButton.triggerClick(); return true; }
+    if (key == juce::KeyPress ('i'))                                       { inspectorButton.triggerClick(); return true; }
+    if (key == juce::KeyPress::escapeKey && welcome != nullptr)            { hideWelcome(); return true; }
     if (key == juce::KeyPress ('s'))                                       { splitSelected(); return true; }
     if (key == juce::KeyPress::backspaceKey || key == juce::KeyPress::deleteKey) { deleteSelected(); return true; }
     if (key == juce::KeyPress ('z', cmd, 0))                               { um.undo(); return true; }
@@ -1186,14 +1431,15 @@ void StudioComponent::updateButtons()
 
     auto& t = edit->getTransport();
     playButton.setToggleState (t.isPlaying() && ! t.isRecording(), juce::dontSendNotification);
-    playButton.setIcon (t.isPlaying() ? TransportButton::Icon::stop : TransportButton::Icon::play);
+    playButton.setIcon (t.isPlaying() ? Icons::Type::stop : Icons::Type::play);
     recordButton.setToggleState (t.isRecording(), juce::dontSendNotification);
     cycleButton.setToggleState (t.looping.get(), juce::dontSendNotification);
     metronomeButton.setToggleState (edit->clickTrackEnabled.get(), juce::dontSendNotification);
     countInButton.setToggleState (edit->getCountInMode() != te::Edit::CountIn::none, juce::dontSendNotification);
     snapButton.setToggleState (view.snapToGrid, juce::dontSendNotification);
-    lowLatencyButton.setToggleState (! lowLatencyBypassed.empty() || lowLatencyButton.getToggleState(), juce::dontSendNotification);
+    lowLatencyButton.setToggleState (lowLatencyActive, juce::dontSendNotification);
     mixerButton.setToggleState (mixerVisible, juce::dontSendNotification);
+    inspectorButton.setToggleState (inspectorVisible, juce::dontSendNotification);
 }
 
 void StudioComponent::updateTitle()
@@ -1202,6 +1448,9 @@ void StudioComponent::updateTitle()
 
     if (edit != nullptr && projectRoot != juce::File())
         title = projectRoot.getFileName() + (edit->hasChangedSinceSaved() ? juce::String::fromUTF8 ("  •") : "") + juce::String::fromUTF8 ("  —  Mikser Studio");
+
+    if (edit != nullptr && projectRoot != juce::File())
+        projectButton.setProject (projectRoot.getFileName(), edit->hasChangedSinceSaved());
 
     if (title != lastTitle)
     {
@@ -1267,71 +1516,84 @@ void StudioComponent::paint (juce::Graphics& g)
 {
     g.fillAll (Theme::bg);
 
-    auto bar = getLocalBounds().removeFromTop (64);
-    juce::ColourGradient grad (Theme::panel2, 0, 0, Theme::panel, 0, (float) bar.getBottom(), false);
+    auto bar = getLocalBounds().removeFromTop (toolbarHeight).toFloat();
+    juce::ColourGradient grad (juce::Colour (0xff1f2026), 0, 0, juce::Colour (0xff17181c), 0, bar.getBottom(), false);
     g.setGradientFill (grad);
     g.fillRect (bar);
-    g.setColour (Theme::line);
-    g.drawHorizontalLine (bar.getBottom() - 1, 0.0f, (float) getWidth());
+    g.setColour (juce::Colours::white.withAlpha (0.04f));
+    g.drawHorizontalLine (0, 0.0f, (float) getWidth());
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine ((int) bar.getBottom() - 1, 0.0f, (float) getWidth());
 
-    // kleines Logo
-    auto logo = juce::Rectangle<float> (14.0f, 18.0f, 28.0f, 28.0f);
-    g.setColour (Theme::accent2);
-    g.fillRoundedRectangle (logo, 7.0f);
-    g.setColour (juce::Colours::white);
-    for (int i = 0; i < 5; ++i)
-    {
-        float h = std::array<float, 5> { 6.f, 13.f, 18.f, 11.f, 7.f }[(size_t) i];
-        g.fillRoundedRectangle (logo.getX() + 5.0f + (float) i * 4.0f, logo.getCentreY() - h / 2, 2.2f, h, 1.0f);
-    }
+    // Kapsel hinter den Transport-Knöpfen
+    if (! transportCapsule.isEmpty())
+        Theme::drawPanel (g, transportCapsule.toFloat(), 11.0f, Theme::panel, true);
 }
 
 void StudioComponent::resized()
 {
     auto r = getLocalBounds();
-    auto bar = r.removeFromTop (64).reduced (12, 12);
+    auto bar = r.removeFromTop (toolbarHeight).reduced (14, 12);
 
-    bar.removeFromLeft (40);
-    projectButton.setBounds (bar.removeFromLeft (92));
+    projectButton.setBounds (bar.removeFromLeft (210));
     bar.removeFromLeft (8);
-    importButton.setBounds (bar.removeFromLeft (110));
+    importButton.setBounds (bar.removeFromLeft (122));
 
-    auto right = bar.removeFromRight (390);
-    exportButton.setBounds (right.removeFromRight (110));
+    auto right = bar.removeFromRight (400);
+    exportButton.setBounds (right.removeFromRight (128));
     right.removeFromRight (8);
-    mixerButton.setBounds (right.removeFromRight (80));
-    right.removeFromRight (8);
+    mixerButton.setBounds (right.removeFromRight (90));
+    right.removeFromRight (6);
+    inspectorButton.setBounds (right.removeFromRight (right.getHeight()));
+    right.removeFromRight (10);
     statusLabel.setBounds (right);
 
-    // Mitte: Transport + Display + Schalter
-    const int transportW = 4 * 44 + 3 * 6;
-    const int displayW = 380;
-    const int togglesW = 4 * 92 + 3 * 6;
-    auto centreW = transportW + 14 + displayW + 14 + togglesW;
-    auto centre = bar.withSizeKeepingCentre (juce::jmin (bar.getWidth(), centreW), bar.getHeight());
+    // Mitte: Transport-Kapsel + Display + Schalter
+    const int btn = bar.getHeight() - 6;
+    const int capsuleW = 4 * btn + 3 * 2 + 10;
+    const int displayW = 330;
+    const int togglesW = 4 * (bar.getHeight()) + 3 * 6;
+    auto centreW = juce::jmin (bar.getWidth(), capsuleW + 12 + displayW + 12 + togglesW);
+    auto centre = bar.withSizeKeepingCentre (centreW, bar.getHeight());
 
-    for (auto* b : std::initializer_list<juce::Component*> { &toStartButton, &playButton, &recordButton, &cycleButton })
+    transportCapsule = centre.removeFromLeft (capsuleW);
     {
-        b->setBounds (centre.removeFromLeft (44));
-        centre.removeFromLeft (6);
+        auto c = transportCapsule.reduced (5, 3);
+        for (auto* b : std::initializer_list<juce::Component*> { &toStartButton, &playButton, &recordButton, &cycleButton })
+        {
+            b->setBounds (c.removeFromLeft (btn));
+            c.removeFromLeft (2);
+        }
     }
 
-    centre.removeFromLeft (8);
+    centre.removeFromLeft (12);
     if (display != nullptr)
-        display->setBounds (centre.removeFromLeft (displayW).expanded (0, 2));
-    centre.removeFromLeft (14);
+        display->setBounds (centre.removeFromLeft (displayW));
+    centre.removeFromLeft (12);
 
     for (auto* b : std::initializer_list<juce::Component*> { &metronomeButton, &countInButton, &snapButton, &lowLatencyButton })
     {
-        b->setBounds (centre.removeFromLeft (92));
+        b->setBounds (centre.removeFromLeft (centre.getHeight()).reduced (1, 1));
         centre.removeFromLeft (6);
     }
 
     if (mixer != nullptr)
     {
         mixer->setVisible (mixerVisible);
+        divider.setVisible (mixerVisible);
+
         if (mixerVisible)
-            mixer->setBounds (r.removeFromBottom (juce::jmin (mixerHeight, r.getHeight() / 2 + 60)));
+        {
+            mixer->setBounds (r.removeFromBottom (juce::jlimit (220, juce::jmax (220, r.getHeight() - 220), mixerHeight)));
+            divider.setBounds (r.removeFromBottom (7));
+        }
+    }
+
+    if (inspector != nullptr)
+    {
+        inspector->setVisible (inspectorVisible);
+        if (inspectorVisible)
+            inspector->setBounds (r.removeFromLeft (InspectorView::preferredWidth));
     }
 
     if (arrange != nullptr)
@@ -1339,6 +1601,11 @@ void StudioComponent::resized()
 
     if (renderOverlay != nullptr)
         renderOverlay->setBounds (getLocalBounds());
+
+    if (welcome != nullptr)
+        welcome->setBounds (getLocalBounds());
+
+    repaint (getLocalBounds().removeFromTop (toolbarHeight));
 }
 
 //==============================================================================
@@ -1351,6 +1618,7 @@ void StudioComponent::runSelfTest (juce::File beat, juce::File vocal, juce::File
     };
 
     selfTestMode = true;
+    welcome.reset();
     outDir.createDirectory();
     outDir.getChildFile ("selftest.log").deleteFile();
 

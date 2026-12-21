@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Widgets.h"
 
 class ArrangeView;
 
@@ -75,7 +76,11 @@ private:
     ArrangeView& arrange;
     int index;
     juce::Label name;
-    juce::TextButton armButton { "R" }, monButton { "I" }, muteButton { "M" }, soloButton { "S" }, inputButton { "Eingang" };
+    PillButton armButton  { "R", std::nullopt, Theme::rec, PillButton::Style::round },
+               monButton  { {}, Icons::Type::headphones, Theme::monitor, PillButton::Style::round },
+               muteButton { "M", std::nullopt, Theme::mute, PillButton::Style::round },
+               soloButton { "S", std::nullopt, Theme::solo, PillButton::Style::round },
+               inputButton { "Eingang", Icons::Type::mic, Theme::accent, PillButton::Style::flat };
     float inputLevel = 0.0f;
     te::LevelMeasurer::Client meterClient;
     te::Plugin::Ptr meterPlugin;
@@ -191,6 +196,7 @@ public:
     /** Wird aufgerufen, wenn Audiodateien auf eine Spur gezogen werden. */
     std::function<void (const juce::File&, te::AudioTrack*, te::TimePosition)> onImportFile;
     std::function<void()> onAddTrack;
+    std::function<void()> onImportRequested;
     std::function<void (te::AudioTrack&)> onDeleteTrack;
 
 private:
@@ -200,10 +206,12 @@ private:
     juce::OwnedArray<TrackRow> rows;
     PlayheadOverlay playhead { *this };
     juce::ScrollBar hScroll { false };
-    juce::TextButton addTrackButton { "+  Spur" };
+    PillButton addTrackButton { "Spur", Icons::Type::plus, Theme::accent, PillButton::Style::flat };
+    PillButton emptyImportButton { "Beat laden", Icons::Type::waveform, Theme::accent, PillButton::Style::primary };
     juce::Rectangle<int> dropHighlight;
 
     void layoutRows();
+    void paintEmptyState (juce::Graphics&, juce::Rectangle<int>);
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override       { triggerAsyncUpdate(); needsRebuild = true; }
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override { triggerAsyncUpdate(); needsRebuild = true; }
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override       { triggerAsyncUpdate(); needsRebuild = true; }
