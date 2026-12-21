@@ -1,0 +1,68 @@
+name: Mac-Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Werkzeuge
+        run: brew install ninja || true
+
+      - name: Cache Tracktion/JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Konfigurieren
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+
+      - name: Bauen
+        run: cmake --build build --config Release -j 4
+
+      - name: Ad-hoc signieren & packen
+        run: |
+          APP="build/MikserStudio_artefacts/Release/Mikser Studio.app"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --verbose "$APP"
+          mkdir -p dist
+          ditto -c -k --keepParent "$APP" "dist/Mikser-Studio-mac.zip"
+
+      - name: Selbsttest (ohne Audio-Hardware)
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import wave, struct, math
+          sr=44100
+          def write(name, secs, f):
+              w=wave.open(name,'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+              w.writeframes(b''.join(struct.pack('<h', int(12000*math.sin(2*math.pi*f*i/sr))) for i in range(int(sr*secs))))
+              w.close()
+          write('beat_140bpm.wav', 8, 110)
+          write('vocal.wav', 4, 220)
+          PY
+          "build/MikserStudio_artefacts/Release/Mikser Studio.app/Contents/MacOS/Mikser Studio" --selftest "$PWD/beat_140bpm.wav" "$PWD/vocal.wav" "$PWD/selftest" &
+          PID=$!
+          for i in $(seq 1 60); do sleep 2; grep -q FERTIG selftest/selftest.log 2>/dev/null && break; done
+          kill $PID || true
+          cat selftest/selftest.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mikser-Studio-mac
+          path: dist/Mikser-Studio-mac.zip
+
+      - name: Release (bei Tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Mikser-Studio-mac.zip
