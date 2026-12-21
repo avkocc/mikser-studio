@@ -13,20 +13,31 @@ if (APPLE)
 endif()
 
 # ------------------------------------------------------------------------------
-# Tracktion Engine (bringt JUCE als Submodul mit). Für lokale Builds kann man
-# -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/pfad/zu/tracktion_engine setzen.
+# Tracktion Engine + JUCE. Für lokale Builds kann man
+# -DFETCHCONTENT_SOURCE_DIR_TRACKTION=... bzw. -DFETCHCONTENT_SOURCE_DIR_JUCE=... setzen.
 include(FetchContent)
+# Submodule werden NICHT über Tracktion geholt (die zeigen auf SSH-URLs),
+# sondern JUCE separat per HTTPS – funktioniert lokal und auf GitHub Actions.
 FetchContent_Declare(tracktion
     GIT_REPOSITORY https://github.com/Tracktion/tracktion_engine.git
     GIT_TAG        f222a3b23ccf4d3ffd4abe1c5eea9ae5e75b76d2
-    GIT_SUBMODULES modules/juce
+    GIT_SUBMODULES ""
     GIT_SHALLOW    FALSE)
+FetchContent_Declare(juce
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        f01dd340875e9858201327f703ea0ecea26a1623
+    GIT_SHALLOW    FALSE)
+
 FetchContent_GetProperties(tracktion)
 if (NOT tracktion_POPULATED)
     FetchContent_Populate(tracktion)
 endif()
+FetchContent_GetProperties(juce)
+if (NOT juce_POPULATED)
+    FetchContent_Populate(juce)
+endif()
 
-add_subdirectory(${tracktion_SOURCE_DIR}/modules/juce ${CMAKE_BINARY_DIR}/juce)
+add_subdirectory(${juce_SOURCE_DIR} ${CMAKE_BINARY_DIR}/juce)
 add_subdirectory(${tracktion_SOURCE_DIR}/modules ${CMAKE_BINARY_DIR}/tracktion)
 
 # ------------------------------------------------------------------------------
