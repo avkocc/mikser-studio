@@ -1,6 +1,6 @@
 #include "Mixer.h"
 
-static constexpr int numSlots = 6;
+static constexpr int numSlots = 4;     // mindestens so viele Slots, immer +1 freier – beliebig viele per Scrollen
 static constexpr int stripWidth = 112;
 
 //==============================================================================
@@ -478,7 +478,18 @@ void ChannelStrip::rebuildSlots()
     {
         auto s = slots.add (new PluginSlot (list, track, i));
         s->plugin = inserts[i];
-        addAndMakeVisible (s);
+        slotHolder.addAndMakeVisible (s);
+    }
+
+    if (slotViewport.getViewedComponent() == nullptr)
+    {
+        slotViewport.setViewedComponent (&slotHolder, false);
+        slotViewport.setScrollBarsShown (true, false);
+        slotViewport.setScrollBarThickness (6);
+        slotViewport.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, Theme::accent.withAlpha (0.6f));
+        slotViewport.getVerticalScrollBar().addListener (this);
+        slotViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+        addAndMakeVisible (slotViewport);
     }
 
     resized();
@@ -515,8 +526,25 @@ void ChannelStrip::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (isMaster ? 0.1f : 0.05f));
     g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
 
-    auto slotsTop = slots.isEmpty() ? 20 : slots.getFirst()->getY();
-    Theme::drawCaps (g, isMaster ? "Master-Kette" : "Inserts", juce::Rectangle<int> (0, slotsTop - 16, getWidth(), 14), juce::Justification::centred, 8.5f, Theme::textFaint);
+    auto slotsTop = slotViewport.getY();
+    int used = 0;
+    for (auto sl : slots) if (sl->plugin != nullptr) ++used;
+    juce::String caption (isMaster ? "Master-Kette" : "Inserts");
+    if (used > 0) caption << "  " << used;
+    Theme::drawCaps (g, caption, juce::Rectangle<int> (0, slotsTop - 16, getWidth(), 14), juce::Justification::centred, 8.5f, Theme::textFaint);
+
+    // Hinweis, wenn weitere Slots unten versteckt sind
+    if (slotHolder.getHeight() > slotViewport.getHeight())
+    {
+        auto hidden = slotHolder.getHeight() - slotViewport.getHeight() - slotViewport.getViewPositionY();
+        if (hidden > 4)
+        {
+            auto b = slotViewport.getBounds().toFloat();
+            juce::ColourGradient fade (juce::Colours::transparentBlack, 0, b.getBottom() - 10, Theme::accent.withAlpha (0.55f), 0, b.getBottom() + 3, false);
+            g.setGradientFill (fade);
+            g.fillRect (b.withTop (b.getBottom() - 2).withHeight (3.0f).reduced (8.0f, 0));
+        }
+    }
 
     // dB-Skala neben dem Fader
     if (! faderScaleArea.isEmpty())
@@ -566,18 +594,20 @@ void ChannelStrip::resized()
 
     r.removeFromTop (18);
 
-    for (auto s : slots)
-    {
-        if (r.getHeight() < 230)
-        {
-            s->setVisible (false);
-            continue;
-        }
+    // Plugin-Slots: so viele wie Platz ist (Fader behält mind. ~130 px), der Rest per Scrollen
+    constexpr int rowH = 22;
+    const int reserved = 36 + 6 + 24 + 6 + 20 + 6 + 130 + 8;
+    const int maxRows = juce::jmax (2, (r.getHeight() - reserved) / rowH);
+    const int visibleRows = juce::jmin (slots.size(), maxRows);
+    const bool needsScroll = slots.size() > visibleRows;
 
-        s->setVisible (true);
-        s->setBounds (r.removeFromTop (20));
-        r.removeFromTop (2);
-    }
+    auto slotArea = r.removeFromTop (visibleRows * rowH);
+    slotViewport.setBounds (slotArea);
+    const int innerW = slotArea.getWidth() - (needsScroll ? 7 : 0);
+    slotHolder.setSize (innerW, slots.size() * rowH);
+
+    for (int i = 0; i < slots.size(); ++i)
+        slots[i]->setBounds (0, i * rowH, innerW, rowH - 2);
 
     r.removeFromTop (8);
     pan.setBounds (r.removeFromTop (36).withSizeKeepingCentre (36, 36));

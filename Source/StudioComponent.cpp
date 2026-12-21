@@ -1663,6 +1663,10 @@ void StudioComponent::runSelfTest (juce::File beat, juce::File vocal, juce::File
     log ("EQ auf Vocal: " + juce::String (addPlugin (tracks[1]->pluginList, te::EqualiserPlugin::xmlTypeName, 0) ? "ok" : "FEHLER"));
     log ("Kompressor auf Vocal: " + juce::String (addPlugin (tracks[1]->pluginList, te::CompressorPlugin::xmlTypeName, 1) ? "ok" : "FEHLER"));
     log ("Reverb auf Vocal: " + juce::String (addPlugin (tracks[1]->pluginList, te::ReverbPlugin::xmlTypeName, 2) ? "ok" : "FEHLER"));
+    // mehr als 5 Inserts müssen gehen
+    for (auto type : { te::DelayPlugin::xmlTypeName, te::ChorusPlugin::xmlTypeName, te::PhaserPlugin::xmlTypeName,
+                       te::LowPassPlugin::xmlTypeName, te::EqualiserPlugin::xmlTypeName })
+        addPlugin (tracks[1]->pluginList, type, Helpers::getInsertPlugins (tracks[1]->pluginList, tracks[1]).size());
     log ("Kompressor auf Master: " + juce::String (addPlugin (edit->getMasterPluginList(), te::CompressorPlugin::xmlTypeName, 0) ? "ok" : "FEHLER"));
     log ("Inserts Vocal 1: " + juce::String (Helpers::getInsertPlugins (tracks[1]->pluginList, tracks[1]).size()));
 

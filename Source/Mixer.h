@@ -55,7 +55,7 @@ private:
 };
 
 //==============================================================================
-class ChannelStrip : public juce::Component, private juce::Timer
+class ChannelStrip : public juce::Component, private juce::Timer, private juce::ScrollBar::Listener
 {
 public:
     /** track == nullptr -> Master-Kanal */
@@ -72,6 +72,9 @@ private:
     int index;
     te::VolumeAndPanPlugin::Ptr volume;
     juce::OwnedArray<PluginSlot> slots;
+    juce::Viewport slotViewport;
+    juce::Component slotHolder;
+    void scrollBarMoved (juce::ScrollBar*, double) override   { repaint(); }
     juce::Slider fader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
     juce::Slider pan { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::Label dbLabel;
